@@ -1,4 +1,3 @@
-
 import axios from 'axios';
 import config from '../config/api-config.js';
 import lifeCoachPrompt from '../prompts/life-coach-prompt.js';
@@ -8,6 +7,7 @@ class OpenAIService {
     try {
       const messages = [
         { role: 'system', content: lifeCoachPrompt.getPrompt() },
+        { role: 'system', content: 'رد بلهجة مصرية عامية، استخدم كلمات وتعبيرات مصرية شعبية واجعل الرد طبيعي زي ما بنتكلم في الشارع.' },
         ...conversationHistory,
         { role: 'user', content: userMessage }
       ];
