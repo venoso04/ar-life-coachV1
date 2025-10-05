@@ -35,7 +35,7 @@ class SpeechmaticsService {
 
       // Poll for results
       const jobId = response.data.id;
-      return await this.pollTranscriptionResult(jobId);
+return await this.pollTranscriptionResult(jobId, 120); // wait up to 2 min
 
     } catch (error) {
       console.error('Speechmatics transcription error:', error.response?.data || error.message);
