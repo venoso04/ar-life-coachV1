@@ -5,8 +5,8 @@ let isRecording = false;
 
 // Initialize WebSocket connection
 function initWebSocket() {
-    ws = new WebSocket(`ws://${window.location.host}`);
-    
+    ws = new WebSocket(`ws://${window.location.host}`);  // Ensure WebSocket connection is made correctly
+
     ws.onopen = () => {
         console.log('Connected to server');
         updateStatus('متصل بالخادم');
@@ -25,12 +25,12 @@ function initWebSocket() {
     ws.onclose = () => {
         console.log('Disconnected from server');
         updateStatus('انقطع الاتصال');
-        setTimeout(initWebSocket, 3000); // Reconnect after 3s
+        setTimeout(initWebSocket, 3000);  // Reconnect after 3s
     };
 }
 
 function handleServerMessage(data) {
-    switch(data.type) {
+    switch (data.type) {
         case 'connected':
             addMessage('assistant', data.message);
             break;

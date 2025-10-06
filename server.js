@@ -1,15 +1,12 @@
-import { WebSocketServer } from 'ws';
-import http from 'http';
 import express from 'express';
 import dotenv from 'dotenv';
-import path from 'path';
+import path from 'path';  // Path module for correct file paths
+import { WebSocketServer } from 'ws';
+import http from 'http';
 import { fileURLToPath } from 'url';
-
-import speechmaticsService from './services/speechmatics.js';
-import elevenlabsService from './services/elevenlabs.js';
-import openaiService from './services/openai.js';
+import {geminiService} from './services/geminiService.js';  // Only import Gemini service
+import audioProcessor from './utils/audio-processor.js';  // To handle audio processing
 import ConversationManager from './utils/conversation-manager.js';
-import audioProcessor from './utils/audio-processor.js';
 
 
 dotenv.config();
@@ -18,12 +15,15 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
-// Middleware
-app.use(express.json());
-app.use(express.static('public'));
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const geminiApiKey = process.env.GEMINI_API_KEY;
+console.log('Gemini API Key:', geminiApiKey);  
+
+// Middleware
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
 
 // Store active conversations
 const conversations = new Map();
@@ -31,7 +31,6 @@ const conversations = new Map();
 // WebSocket connection handling
 wss.on('connection', (ws) => {
   console.log('Client connected');
-
   const conversationId = Date.now().toString();
   const conversationManager = new ConversationManager(conversationId);
   conversations.set(conversationId, conversationManager);
@@ -71,14 +70,26 @@ wss.on('connection', (ws) => {
   );
 });
 
+// Handle audio message using Gemini
 async function handleAudioMessage(ws, data, conversationManager) {
   try {
-const audioBuffer = audioProcessor.base64ToBuffer(data.audio);
+    console.log('Audio message received. Processing...');
+    console.log('Audio file type:', data.audio ? 'Base64' : 'Unknown'); // Log file type
+    
+    // Convert base64 to buffer
+    const audioBuffer = audioProcessor.base64ToBuffer(data.audio);
 
-// Convert WebM → WAV before transcription
-const wavBuffer = await audioProcessor.convertWebMToWav(audioBuffer);
+    // Log audioBuffer info
+    console.log('Audio buffer size:', audioBuffer.length);
 
-const transcription = await speechmaticsService.transcribe(wavBuffer);
+    // Convert WebM → WAV before transcription (log the conversion)
+    const wavBuffer = await audioProcessor.convertWebMToWav(audioBuffer);
+    console.log('Converted audio to WAV. Buffer size:', wavBuffer.length);
+
+    // Use Gemini for speech-to-text (transcription)
+    const transcription = await geminiService.transcribeAudio(wavBuffer);
+    console.log('Transcription:', transcription);
+
     ws.send(
       JSON.stringify({
         type: 'transcription',
@@ -86,12 +97,9 @@ const transcription = await speechmaticsService.transcribe(wavBuffer);
       })
     );
 
-    // Step 2: Get AI Response
+    // Use Gemini for AI response (coaching response)
     ws.send(JSON.stringify({ type: 'status', message: 'جاري التفكير...' }));
-    const aiResponse = await openaiService.getCoachingResponse(
-      transcription,
-      conversationManager.getHistory()
-    );
+    const aiResponse = await geminiService.getCoachingResponse(transcription, conversationManager.getHistory());
 
     conversationManager.addMessage('user', transcription);
     conversationManager.addMessage('assistant', aiResponse);
@@ -103,9 +111,11 @@ const transcription = await speechmaticsService.transcribe(wavBuffer);
       })
     );
 
-    // Step 3: Text to Speech (Arabic)
+    // Use Gemini for text-to-speech (Arabic)
     ws.send(JSON.stringify({ type: 'status', message: 'جاري توليد الصوت...' }));
-    const audioResponse = await elevenlabsService.textToSpeech(aiResponse);
+    const audioResponse = await geminiService.textToSpeech(aiResponse);
+
+    console.log('Generated speech audio (size):', audioResponse.length);
 
     ws.send(
       JSON.stringify({
@@ -124,12 +134,13 @@ const transcription = await speechmaticsService.transcribe(wavBuffer);
   }
 }
 
+// Handle text messages using Gemini
 async function handleTextMessage(ws, data, conversationManager) {
   try {
-    const aiResponse = await openaiService.getCoachingResponse(
-      data.text,
-      conversationManager.getHistory()
-    );
+    console.log('Text message received:', data.text);
+
+    // Use Gemini for AI coaching response
+    const aiResponse = await geminiService.getCoachingResponse(data.text, conversationManager.getHistory());
 
     conversationManager.addMessage('user', data.text);
     conversationManager.addMessage('assistant', aiResponse);
@@ -151,22 +162,7 @@ async function handleTextMessage(ws, data, conversationManager) {
   }
 }
 
-// REST endpoints
-app.get('/health', (req, res) => {
-  res.json({ status: 'healthy' });
-});
-
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
-
-// Cleanup old audio files every hour
-setInterval(() => {
-  audioProcessor.cleanupOldFiles();
-}, 60 * 60 * 1000);
-
-// add cleanup method call here
-
-// Initial cleanup on startup
-audioProcessor.cleanupOldFiles();
